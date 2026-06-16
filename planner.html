@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Финансовый планировщик</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--s1:#161b27;--s2:#1e2536;--s3:#252d3d;
+  --border:#2a3347;--border2:#3a4560;
+  --text:#e1e7f0;--t2:#8892a4;--t3:#4a5568;
+  --accent:#7c6bff;--accent-d:#5a4ecc;
+  --income:#4ade80;--expense:#ff6b7a;
+  --r:12px;--r-sm:8px;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:14px;line-height:1.5}
+input,select,textarea{font-family:inherit;font-size:14px;color:var(--text);background:var(--s3);border:1px solid var(--border);border-radius:var(--r-sm);padding:9px 12px;outline:none;width:100%;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+input[type=number]::-webkit-inner-spin-button{opacity:.4}
+button{font-family:inherit;cursor:pointer;border:none;outline:none;transition:all .15s}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:var(--r-sm);font-size:13px;font-weight:500;border:1px solid transparent}
+.btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:var(--accent-d)}
+.btn-ghost{background:transparent;color:var(--t2);border-color:var(--border)}.btn-ghost:hover{background:var(--s3);color:var(--text)}
+.btn-danger{background:transparent;color:var(--expense);border-color:var(--expense)}.btn-danger:hover{background:var(--expense);color:#fff}
+.btn-sm{padding:6px 12px;font-size:12px}
+.btn-icon{padding:7px;border-radius:var(--r-sm);background:transparent;color:var(--t2)}.btn-icon:hover{background:var(--s3);color:var(--text)}
+.card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:20px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}
+.modal{background:var(--s1);border:1px solid var(--border2);border-radius:var(--r);width:100%;max-width:480px;max-height:90vh;overflow-y:auto;padding:24px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.modal-lg{max-width:640px}
+.modal h2{font-size:16px;font-weight:600;margin-bottom:20px;color:var(--text)}
+.form-row{display:grid;gap:12px;margin-bottom:12px}
+.form-row.cols2{grid-template-columns:1fr 1fr}
+label{display:block;font-size:12px;color:var(--t2);margin-bottom:5px;font-weight:500;letter-spacing:.3px}
+.form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
+select option{background:var(--s2)}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;letter-spacing:.3px}
+.badge-income{background:rgba(74,222,128,.15);color:var(--income)}
+.badge-expense{background:rgba(255,107,122,.15);color:var(--expense)}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;font-weight:600;color:var(--t2);text-align:left;padding:8px 12px;border-bottom:1px solid var(--border);letter-spacing:.5px;text-transform:uppercase}
+td{padding:10px 12px;border-bottom:1px solid var(--border);color:var(--text)}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--s2)}
+.tag{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:4px;font-size:12px;background:var(--s3);color:var(--t2)}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.chip{padding:4px 10px;border-radius:20px;font-size:12px;font-weight:500;background:var(--s3);color:var(--t2);border:1px solid var(--border);cursor:pointer;transition:all .15s}
+.chip.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useMemo, useRef } = React;
+
+/* ─── Constants ─── */
+const CURR = '₽';
+const SK = 'finplan_v2';
+
+const DEF_CATS = [
+  {id:'c1',name:'Зарплата',color:'#7c6bff',type:'income'},
+  {id:'c2',name:'Продукты',color:'#ff6b7a',type:'expense'},
+  {id:'c3',name:'Транспорт',color:'#fbbf24',type:'expense'},
+  {id:'c4',name:'Жильё',color:'#26c6da',type:'expense'},
+  {id:'c5',name:'Развлечения',color:'#ab47bc',type:'expense'},
+  {id:'c6',name:'Прочее',color:'#78909c',type:'expense'},
+];
+
+const DEF = {transactions:[],categories:DEF_CATS,recurringRules:[],dismissed:[],loans:[]};
+
+/* ─── Utils ─── */
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const fmt = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' '+CURR;
+const fmtI = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(Math.round(Math.abs(n)))+' '+CURR;
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const pad = n => String(n).padStart(2,'0');
+const mkey = (y,m) => `${y}-${pad(m+1)}`;
+const fmtDateRu = s => { const [y,mo,d]=s.split('-'); return `${d}.${mo}.${y}`; };
+const fmtDateObj = d => d ? `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()}` : '—';
+const today = () => { const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+
+/* ─── Finance ─── */
+function annuity(bal,rate,n){
+  if(bal<=0)return 0;
+  const r=rate/100/12;
+  if(r<1e-8)return bal/n;
+  const p=Math.pow(1+r,n);
+  return bal*r*p/(p-1);
+}
+
+function buildSchedule(bal,rate,n,extraM=0,extraOne=0,mode='reduce_term'){
+  const r=rate/100/12;
+  let rem=bal;
+  const rows=[];
+  let pmt=annuity(bal,rate,n);
+  let termLeft=n;
+
+  if(extraOne>0){
+    rem=Math.max(0,rem-extraOne);
+    if(mode==='reduce_payment'&&rem>0&&r>1e-8)pmt=annuity(rem,rate,n);
+  }
+
+  for(let i=0;i<n+360&&rem>0.5;i++){
+    const int=rem*r;
+    let prin;
+    if(mode==='reduce_term'){
+      prin=Math.min(pmt-int+extraM,rem);
+    } else {
+      prin=Math.min(pmt-int,rem);
+    }
+    if(prin<0)prin=0;
+    rem=Math.max(0,rem-prin);
+    let total=prin+int;
+
+    if(mode==='reduce_payment'&&extraM>0&&rem>0.5){
+      const ex=Math.min(extraM,rem);
+      rem-=ex; prin+=ex; total+=ex;
+      termLeft--;
+      if(termLeft>0&&rem>0.5&&r>1e-8)pmt=annuity(rem,rate,termLeft);
+    } else termLeft--;
+
+    rows.push({num:i+1,payment:total,principal:prin,interest:int,remaining:Math.max(0,rem)});
+    if(rem<0.5)break;
+  }
+  return rows;
+}
+
+function schedSummary(rows){
+  if(!rows.length)return{months:0,total:0,interest:0};
+  return{
+    months:rows.length,
+    total:rows.reduce((s,r)=>s+r.payment,0),
+    interest:rows.reduce((s,r)=>s+r.interest,0),
+  };
+}
+
+/* Остаток долга после n платежей (аналитическая формула O(1)) */
+function balanceAfterN(principal,rate,totalN,n){
+  if(n<=0)return principal;
+  if(n>=totalN)return 0;
+  const r=rate/100/12;
+  if(r<1e-8)return principal*(1-n/totalN);
+  const M=annuity(principal,rate,totalN);
+  const pwr=Math.pow(1+r,n);
+  return Math.max(0,principal*pwr-M*(pwr-1)/r);
+}
+
+/* Полный график с учётом досрочных платежей.
+   Возвращает { rows, earlyEvents } где earlyEvents вставляются между строками таблицы. */
+function buildFullSchedule(loan){
+  const orig=loan.originalAmount??loan.balance??0;
+  const rate=loan.rate??0;
+  const r=rate/100/12;
+  const term=loan.termMonths??0;
+  if(!orig||!term)return{rows:[],earlyEvents:[]};
+
+  const sd=loan.startDate;
+  const[sy,sm,sdd]=sd?sd.split('-').map(Number):[2024,1,1];
+  const payDay=loan.paymentDay||sdd;
+
+  const sorted=[...(loan.earlyPayments||[])].sort((a,b)=>a.date.localeCompare(b.date));
+  let rem=orig;
+  let pmt=annuity(orig,rate,term);
+  const rows=[];
+  const earlyEvents=[];
+  let epIdx=0;
+
+  for(let i=0;i<term+360&&rem>0.5;i++){
+    const pmtNum=i+1;
+    const pmtDate=sd?new Date(sy,sm-1+pmtNum,payDay):null;
+
+    /* Применяем все досрочные платежи, дата которых раньше pmtDate */
+    while(epIdx<sorted.length){
+      const ep=sorted[epIdx];
+      const epDate=new Date(ep.date+'T00:00:00');
+      if(!pmtDate||epDate<pmtDate){
+        const extra=Math.min(ep.amount,rem);
+        rem=Math.max(0,rem-extra);
+        const remPmts=term-i; // сколько обычных платежей ещё предстоит
+        if(ep.mode==='reduce_payment'&&rem>0.5&&r>1e-8&&remPmts>0)
+          pmt=annuity(rem,rate,remPmts);
+        earlyEvents.push({afterPaymentNum:i,date:ep.date,amount:extra,mode:ep.mode,remainingAfter:rem,id:ep.id});
+        epIdx++;
+        if(rem<=0.5)break;
+      } else break;
+    }
+    if(rem<=0.5)break;
+
+    const int=rem*r;
+    let prin=Math.max(0,pmt-int);
+    prin=Math.min(prin,rem);
+    rem=Math.max(0,rem-prin);
+    rows.push({num:pmtNum,payment:prin+int,principal:prin,interest:int,remaining:rem,pmtDate});
+    if(rem<=0.5)break;
+  }
+  return{rows,earlyEvents};
+}
+
+/* Текущее состояние кредита на сегодня */
+function calcLoanState(loan){
+  const orig=loan.originalAmount??loan.balance??0;
+  const rate=loan.rate??0;
+  const term=loan.termMonths??0;
+  const hasEarly=(loan.earlyPayments?.length??0)>0;
+
+  if(!loan.startDate||!orig||!term){
+    return{paymentsMade:0,currentBalance:orig,remainingMonths:term,monthlyPayment:annuity(orig,rate,term),closingDate:null,origAmount:orig};
+  }
+
+  const[sy,sm,sd]=loan.startDate.split('-').map(Number);
+  const payDay=loan.paymentDay||sd;
+  const nowD=new Date();nowD.setHours(23,59,59,999);
+
+  if(!hasEarly){
+    let paymentsMade=0;
+    for(let n=1;n<=term;n++){
+      if(new Date(sy,sm-1+n,payDay)<=nowD)paymentsMade=n;
+      else break;
+    }
+    const currentBalance=balanceAfterN(orig,rate,term,paymentsMade);
+    const closing=new Date(sy,sm-1+term,payDay);
+    return{paymentsMade,currentBalance,remainingMonths:Math.max(0,term-paymentsMade),monthlyPayment:annuity(orig,rate,term),closingDate:closing,origAmount:orig};
+  }
+
+  const{rows}=buildFullSchedule(loan);
+  let paymentsMade=0;
+  for(const row of rows){
+    if(row.pmtDate&&row.pmtDate<=nowD)paymentsMade=row.num;
+    else break;
+  }
+  const currentBalance=paymentsMade>0?(rows[paymentsMade-1]?.remaining??0):orig;
+  const nextRow=rows[paymentsMade];
+  const closing=rows.length>0?rows[rows.length-1].pmtDate:new Date(sy,sm-1+term,payDay);
+  return{
+    paymentsMade,
+    currentBalance,
+    remainingMonths:Math.max(0,rows.length-paymentsMade),
+    monthlyPayment:nextRow?.payment??annuity(orig,rate,term),
+    closingDate:closing,
+    origAmount:orig,
+  };
+}
+
+const fmtClose=d=>d?d.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}):'—';
+
+/* ─── Storage ─── */
+function useStorage(){
+  const [data,setData]=useState(()=>{
+    try{const r=localStorage.getItem(SK);if(r)return{...DEF,...JSON.parse(r)};}catch{}
+    return DEF;
+  });
+  const save=useCallback(upd=>{
+    setData(prev=>{
+      const next=typeof upd==='function'?upd(prev):upd;
+      try{localStorage.setItem(SK,JSON.stringify(next));}catch{}
+      return next;
+    });
+  },[]);
+  return[data,save];
+}
+
+/* ─── Donut Chart ─── */
+function DonutChart({slices}){
+  const total=slices.reduce((s,d)=>s+d.v,0);
+  if(!total)return(
+    <div style={{display:'flex',alignItems:'center',justifyContent:'center',height:140,color:'var(--t2)',fontSize:13}}>
+      Нет расходов
+    </div>
+  );
+  const CX=70,CY=70,R=58,IR=34;
+  let ang=-Math.PI/2;
+  const paths=slices.filter(s=>s.v>0).map(s=>{
+    const frac=s.v/total;
+    const sa=ang, ea=ang+frac*2*Math.PI-0.001;
+    ang+=frac*2*Math.PI;
+    const large=frac>0.5?1:0;
+    const cos1=Math.cos(sa),sin1=Math.sin(sa),cos2=Math.cos(ea),sin2=Math.sin(ea);
+    const d=`M${CX+R*cos1} ${CY+R*sin1} A${R} ${R} 0 ${large} 1 ${CX+R*cos2} ${CY+R*sin2} L${CX+IR*cos2} ${CY+IR*sin2} A${IR} ${IR} 0 ${large} 0 ${CX+IR*cos1} ${CY+IR*sin1}Z`;
+    return <path key={s.label} d={d} fill={s.color} stroke="var(--s1)" strokeWidth="2"/>;
+  });
+  return(
+    <div style={{display:'flex',gap:24,alignItems:'center',flexWrap:'wrap'}}>
+      <svg width={140} height={140} style={{flexShrink:0}}>
+        {paths}
+        <text x={CX} y={CY-6} textAnchor="middle" fill="var(--text)" fontSize={11} fontWeight={600}>{fmtI(total)}</text>
+        <text x={CX} y={CY+10} textAnchor="middle" fill="var(--t2)" fontSize={10}>расходы</text>
+      </svg>
+      <div style={{display:'flex',flexDirection:'column',gap:6,flex:1,minWidth:140}}>
+        {slices.filter(s=>s.v>0).map(s=>(
+          <div key={s.label} style={{display:'flex',alignItems:'center',gap:8}}>
+            <span style={{width:10,height:10,borderRadius:2,background:s.color,flexShrink:0}}/>
+            <span style={{color:'var(--t2)',fontSize:12,flex:1}}>{s.label}</span>
+            <span style={{color:'var(--text)',fontSize:12,fontVariantNumeric:'tabular-nums'}}>{fmtI(s.v)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Modal wrapper ─── */
+function Modal({onClose,children,large}){
+  useEffect(()=>{
+    const h=e=>{if(e.key==='Escape')onClose();};
+    document.addEventListener('keydown',h);
+    return()=>document.removeEventListener('keydown',h);
+  },[onClose]);
+  return(
+    <div className="modal-overlay" onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+      <div className={`modal${large?' modal-lg':''}`}>{children}</div>
+    </div>
+  );
+}
+
+/* ─── TransactionForm ─── */
+function TransactionForm({tx,categories,onSave,onClose}){
+  const[form,setForm]=useState({
+    date:tx?.date??today(),
+    amount:tx?.amount??'',
+    type:tx?.type??'expense',
+    categoryId:tx?.categoryId??'',
+    note:tx?.note??'',
+  });
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const cats=categories.filter(c=>c.type===form.type||c.type==='both');
+  const submit=e=>{
+    e.preventDefault();
+    if(!form.amount||!form.date)return;
+    onSave({...tx,...form,amount:parseFloat(form.amount)||0,id:tx?.id??uid()});
+  };
+  return(
+    <form onSubmit={submit}>
+      <h2>{tx?'Редактировать операцию':'Новая операция'}</h2>
+      <div className="form-row" style={{marginBottom:12}}>
+        <div>
+          <label>Тип</label>
+          <div style={{display:'flex',gap:8}}>
+            {['income','expense'].map(t=>(
+              <button type="button" key={t} className={`btn btn-sm${form.type===t?' btn-primary':' btn-ghost'}`}
+                onClick={()=>setForm(p=>({...p,type:t,categoryId:''}))}>
+                {t==='income'?'Доход':'Расход'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="form-row cols2">
+        <div><label>Дата</label><input type="date" value={form.date} onChange={e=>f('date')(e.target.value)} required/></div>
+        <div><label>Сумма</label><input type="number" min="0" step="0.01" placeholder="0" value={form.amount} onChange={e=>f('amount')(e.target.value)} required/></div>
+      </div>
+      <div className="form-row">
+        <div>
+          <label>Категория</label>
+          <select value={form.categoryId} onChange={e=>f('categoryId')(e.target.value)}>
+            <option value="">Без категории</option>
+            {cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="form-row">
+        <div><label>Заметка</label><input type="text" placeholder="Необязательно" value={form.note} onChange={e=>f('note')(e.target.value)}/></div>
+      </div>
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button>
+        <button type="submit" className="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  );
+}
+
+/* ─── RecurringForm ─── */
+function RecurringForm({rule,categories,onSave,onClose}){
+  const[form,setForm]=useState({
+    amount:rule?.amount??'',
+    type:rule?.type??'expense',
+    categoryId:rule?.categoryId??'',
+    dayOfMonth:rule?.dayOfMonth??1,
+    note:rule?.note??'',
+    active:rule?.active??true,
+  });
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const cats=categories.filter(c=>c.type===form.type||c.type==='both');
+  const submit=e=>{
+    e.preventDefault();
+    if(!form.amount)return;
+    onSave({...rule,...form,amount:parseFloat(form.amount)||0,id:rule?.id??uid()});
+  };
+  return(
+    <form onSubmit={submit}>
+      <h2>{rule?'Редактировать правило':'Новое повторяющееся правило'}</h2>
+      <div className="form-row" style={{marginBottom:12}}>
+        <div>
+          <label>Тип</label>
+          <div style={{display:'flex',gap:8}}>
+            {['income','expense'].map(t=>(
+              <button type="button" key={t} className={`btn btn-sm${form.type===t?' btn-primary':' btn-ghost'}`}
+                onClick={()=>setForm(p=>({...p,type:t,categoryId:''}))}>
+                {t==='income'?'Доход':'Расход'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="form-row cols2">
+        <div><label>Сумма</label><input type="number" min="0" step="0.01" placeholder="0" value={form.amount} onChange={e=>f('amount')(e.target.value)} required/></div>
+        <div>
+          <label>День месяца</label>
+          <input type="number" min="1" max="31" value={form.dayOfMonth} onChange={e=>f('dayOfMonth')(parseInt(e.target.value)||1)}/>
+        </div>
+      </div>
+      <div className="form-row">
+        <div>
+          <label>Категория</label>
+          <select value={form.categoryId} onChange={e=>f('categoryId')(e.target.value)}>
+            <option value="">Без категории</option>
+            {cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="form-row">
+        <div><label>Заметка</label><input type="text" placeholder="Например: Аренда квартиры" value={form.note} onChange={e=>f('note')(e.target.value)}/></div>
+      </div>
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button>
+        <button type="submit" className="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  );
+}
+
+/* ─── CategoryManager ─── */
+function CategoryManager({categories,onSave,onClose}){
+  const[cats,setCats]=useState(categories.map(c=>({...c})));
+  const[adding,setAdding]=useState(false);
+  const[nForm,setNForm]=useState({name:'',color:'#7c6bff',type:'expense'});
+  const COLORS=['#7c6bff','#ff6b7a','#fbbf24','#26c6da','#ab47bc','#78909c','#4ade80','#f97316','#ef4444','#06b6d4'];
+  const add=()=>{
+    if(!nForm.name.trim())return;
+    setCats(p=>[...p,{id:uid(),...nForm}]);
+    setNForm({name:'',color:'#7c6bff',type:'expense'});
+    setAdding(false);
+  };
+  const del=id=>setCats(p=>p.filter(c=>c.id!==id));
+  return(
+    <div>
+      <h2>Категории</h2>
+      <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:16,maxHeight:320,overflowY:'auto'}}>
+        {cats.map(c=>(
+          <div key={c.id} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',background:'var(--s2)',borderRadius:'var(--r-sm)'}}>
+            <span style={{width:12,height:12,borderRadius:'50%',background:c.color,flexShrink:0}}/>
+            <span style={{flex:1,fontSize:13}}>{c.name}</span>
+            <span className="tag" style={{fontSize:11,padding:'2px 6px'}}>{c.type==='income'?'Доход':'Расход'}</span>
+            {!['c1','c2','c3','c4','c5','c6'].includes(c.id)&&(
+              <button className="btn-icon" onClick={()=>del(c.id)}>✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+      {adding?(
+        <div style={{background:'var(--s2)',borderRadius:'var(--r-sm)',padding:14,marginBottom:12}}>
+          <div className="form-row cols2" style={{marginBottom:8}}>
+            <div><label>Название</label><input type="text" value={nForm.name} onChange={e=>setNForm(p=>({...p,name:e.target.value}))} placeholder="Название"/></div>
+            <div>
+              <label>Тип</label>
+              <select value={nForm.type} onChange={e=>setNForm(p=>({...p,type:e.target.value}))}>
+                <option value="expense">Расход</option>
+                <option value="income">Доход</option>
+              </select>
+            </div>
+          </div>
+          <div style={{marginBottom:8}}>
+            <label>Цвет</label>
+            <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+              {COLORS.map(c=>(
+                <button key={c} type="button" onClick={()=>setNForm(p=>({...p,color:c}))}
+                  style={{width:22,height:22,borderRadius:'50%',background:c,border:nForm.color===c?'2px solid #fff':'2px solid transparent',cursor:'pointer'}}/>
+              ))}
+            </div>
+          </div>
+          <div style={{display:'flex',gap:8}}>
+            <button className="btn btn-ghost btn-sm" onClick={()=>setAdding(false)}>Отмена</button>
+            <button className="btn btn-primary btn-sm" onClick={add}>Добавить</button>
+          </div>
+        </div>
+      ):(
+        <button className="btn btn-ghost btn-sm" onClick={()=>setAdding(true)} style={{marginBottom:12}}>+ Добавить категорию</button>
+      )}
+      <div className="form-actions">
+        <button className="btn btn-ghost" onClick={onClose}>Отмена</button>
+        <button className="btn btn-primary" onClick={()=>{onSave(cats);onClose();}}>Сохранить</button>
+      </div>
+    </div>
+  );
+}
+
+/* ─── LoanForm ─── */
+function LoanForm({loan,onSave,onClose}){
+  const[form,setForm]=useState({
+    name:loan?.name??'',
+    originalAmount:loan?.originalAmount??loan?.balance??'',
+    rate:loan?.rate??'',
+    termMonths:loan?.termMonths??12,
+    startDate:loan?.startDate??today(),
+    paymentDay:loan?.paymentDay??'',
+  });
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+
+  const preview=useMemo(()=>{
+    const orig=parseFloat(form.originalAmount)||0;
+    const rate=parseFloat(form.rate)||0;
+    const term=parseInt(form.termMonths)||0;
+    if(!orig||!rate||!term||!form.startDate)return null;
+    return calcLoanState({originalAmount:orig,rate,termMonths:term,startDate:form.startDate,paymentDay:parseInt(form.paymentDay)||0});
+  },[form.originalAmount,form.rate,form.termMonths,form.startDate,form.paymentDay]);
+
+  const submit=e=>{
+    e.preventDefault();
+    onSave({
+      id:loan?.id??uid(),...form,
+      originalAmount:parseFloat(form.originalAmount)||0,
+      rate:parseFloat(form.rate)||0,
+      termMonths:parseInt(form.termMonths)||12,
+      paymentDay:parseInt(form.paymentDay)||0,
+    });
+  };
+  return(
+    <form onSubmit={submit}>
+      <h2>{loan?'Редактировать кредит':'Новый кредит'}</h2>
+      <div className="form-row">
+        <div><label>Название</label><input type="text" placeholder="Например: Ипотека" value={form.name} onChange={e=>f('name')(e.target.value)} required/></div>
+      </div>
+      <div className="form-row cols2">
+        <div><label>Сумма кредита, ₽</label><input type="number" min="0" step="1" placeholder="1 000 000" value={form.originalAmount} onChange={e=>f('originalAmount')(e.target.value)} required/></div>
+        <div><label>Годовая ставка, %</label><input type="number" min="0" step="0.01" placeholder="12.5" value={form.rate} onChange={e=>f('rate')(e.target.value)} required/></div>
+      </div>
+      <div className="form-row cols2">
+        <div><label>Срок, месяцев</label><input type="number" min="1" max="600" value={form.termMonths} onChange={e=>f('termMonths')(e.target.value)} required/></div>
+        <div><label>День платежа (необязательно)</label><input type="number" min="1" max="31" placeholder="По дате выдачи" value={form.paymentDay} onChange={e=>f('paymentDay')(e.target.value)}/></div>
+      </div>
+      <div className="form-row">
+        <div><label>Дата выдачи кредита</label><input type="date" value={form.startDate} onChange={e=>f('startDate')(e.target.value)} required/></div>
+      </div>
+      {preview&&(
+        <div style={{background:'var(--s2)',borderRadius:'var(--r-sm)',padding:'14px 16px',marginBottom:4}}>
+          <div style={{fontSize:11,color:'var(--t3)',fontWeight:600,letterSpacing:'.5px',marginBottom:10,textTransform:'uppercase'}}>Расчёт на сегодня</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+            <div>
+              <div style={{fontSize:11,color:'var(--t3)',marginBottom:3}}>Ежемесячный платёж</div>
+              <div style={{fontSize:15,fontWeight:700,color:'var(--accent)'}}>{fmtI(preview.monthlyPayment)}</div>
+            </div>
+            <div>
+              <div style={{fontSize:11,color:'var(--t3)',marginBottom:3}}>Оплачено платежей</div>
+              <div style={{fontSize:15,fontWeight:700}}>{preview.paymentsMade} из {form.termMonths} мес.</div>
+            </div>
+            <div>
+              <div style={{fontSize:11,color:'var(--t3)',marginBottom:3}}>Остаток долга</div>
+              <div style={{fontSize:15,fontWeight:700,color:'var(--expense)'}}>{fmtI(preview.currentBalance)}</div>
+            </div>
+            <div>
+              <div style={{fontSize:11,color:'var(--t3)',marginBottom:3}}>Дата закрытия</div>
+              <div style={{fontSize:14,fontWeight:600,color:'var(--text)'}}>{fmtClose(preview.closingDate)}</div>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button>
+        <button type="submit" className="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  );
+}
+
+/* ─── EarlyPaymentForm ─── */
+function EarlyPaymentForm({loan,onSave,onClose}){
+  const[form,setForm]=useState({date:today(),amount:'',mode:'reduce_term'});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+
+  const curState=useMemo(()=>calcLoanState(loan),[loan]);
+
+  const preview=useMemo(()=>{
+    const amt=parseFloat(form.amount)||0;
+    if(!amt||curState.remainingMonths<=0)return null;
+    const newBal=Math.max(0,curState.currentBalance-amt);
+    const rem=curState.remainingMonths;
+    if(form.mode==='reduce_payment'){
+      const newPmt=annuity(newBal,loan.rate,rem);
+      return{newBal,newPmt,newTerm:rem};
+    } else {
+      const simRows=buildSchedule(newBal,loan.rate,rem);
+      return{newBal,newPmt:curState.monthlyPayment,newTerm:simRows.length};
+    }
+  },[form.amount,form.mode,curState,loan]);
+
+  const submit=e=>{
+    e.preventDefault();
+    if(!form.amount)return;
+    onSave({id:uid(),...form,amount:parseFloat(form.amount)||0});
+  };
+
+  return(
+    <form onSubmit={submit}>
+      <h2>Досрочный платёж</h2>
+      <div className="form-row cols2">
+        <div><label>Дата платежа</label><input type="date" value={form.date} onChange={e=>f('date')(e.target.value)} required/></div>
+        <div><label>Сумма, ₽</label><input type="number" min="1" step="1" placeholder="50 000" value={form.amount} onChange={e=>f('amount')(e.target.value)} required/></div>
+      </div>
+      <div style={{marginBottom:16}}>
+        <label>Что уменьшить?</label>
+        <div style={{display:'flex',gap:8,marginTop:6}}>
+          <button type="button" className={`btn btn-sm${form.mode==='reduce_term'?' btn-primary':' btn-ghost'}`} onClick={()=>f('mode')('reduce_term')}>
+            Срок кредита
+          </button>
+          <button type="button" className={`btn btn-sm${form.mode==='reduce_payment'?' btn-primary':' btn-ghost'}`} onClick={()=>f('mode')('reduce_payment')}>
+            Ежемесячный платёж
+          </button>
+        </div>
+        <div style={{fontSize:11,color:'var(--t2)',marginTop:6}}>
+          {form.mode==='reduce_term'
+            ?'Размер платежа не меняется — кредит закроется раньше'
+            :'Срок не меняется — ежемесячный платёж станет меньше'}
+        </div>
+      </div>
+      {preview&&(
+        <div style={{background:'var(--s2)',borderRadius:'var(--r-sm)',padding:'14px 16px',marginBottom:4}}>
+          <div style={{fontSize:11,color:'var(--t3)',fontWeight:600,letterSpacing:'.4px',textTransform:'uppercase',marginBottom:12}}>Эффект платежа</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+            <div>
+              <div style={{fontSize:11,color:'var(--t3)',marginBottom:4}}>Новый остаток долга</div>
+              <div style={{fontSize:16,fontWeight:700,color:'var(--expense)'}}>{fmtI(preview.newBal)}</div>
+              <div style={{fontSize:12,color:'var(--income)',marginTop:2}}>−{fmtI(curState.currentBalance-preview.newBal)}</div>
+            </div>
+            {form.mode==='reduce_term'?(
+              <div>
+                <div style={{fontSize:11,color:'var(--t3)',marginBottom:4}}>Новый срок</div>
+                <div style={{fontSize:16,fontWeight:700}}>{preview.newTerm} мес.</div>
+                {preview.newTerm<curState.remainingMonths&&(
+                  <div style={{fontSize:12,color:'var(--income)',marginTop:2}}>−{curState.remainingMonths-preview.newTerm} мес.</div>
+                )}
+              </div>
+            ):(
+              <div>
+                <div style={{fontSize:11,color:'var(--t3)',marginBottom:4}}>Новый ежемесячный платёж</div>
+                <div style={{fontSize:16,fontWeight:700,color:'var(--accent)'}}>{fmtI(preview.newPmt)}</div>
+                {preview.newPmt<curState.monthlyPayment&&(
+                  <div style={{fontSize:12,color:'var(--income)',marginTop:2}}>−{fmtI(curState.monthlyPayment-preview.newPmt)}</div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button>
+        <button type="submit" className="btn btn-primary">Внести платёж</button>
+      </div>
+    </form>
+  );
+}
+
+/* ─── Settings ─── */
+function SettingsPanel({data,onImport,onClose}){
+  const exportData=()=>{
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=`finplan-${today()}.json`;a.click();
+    URL.revokeObjectURL(url);
+  };
+  const importData=()=>{
+    const input=document.createElement('input');
+    input.type='file';input.accept='.json';
+    input.onchange=e=>{
+      const file=e.target.files[0];if(!file)return;
+      const reader=new FileReader();
+      reader.onload=ev=>{
+        try{
+          const parsed=JSON.parse(ev.target.result);
+          onImport({...DEF,...parsed});
+          onClose();
+        }catch{alert('Не удалось прочитать файл');}
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  };
+  const clearAll=()=>{
+    if(confirm('Удалить все данные? Это действие нельзя отменить.'))onImport(DEF);
+  };
+  const txCount=data.transactions.length;
+  const loanCount=data.loans.length;
+  return(
+    <div>
+      <h2>Настройки и данные</h2>
+      <div style={{background:'var(--s2)',borderRadius:'var(--r-sm)',padding:'14px',marginBottom:12}}>
+        <div style={{fontSize:12,color:'var(--t2)',marginBottom:8}}>Хранилище</div>
+        <div style={{fontSize:13}}>Операций: <b style={{color:'var(--text)'}}>{txCount}</b> &nbsp;·&nbsp; Кредитов: <b style={{color:'var(--text)'}}>{loanCount}</b></div>
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:8,marginBottom:16}}>
+        <button className="btn btn-ghost" onClick={exportData}>⬇ Экспортировать данные (JSON)</button>
+        <button className="btn btn-ghost" onClick={importData}>⬆ Импортировать данные (JSON)</button>
+      </div>
+      <div style={{borderTop:'1px solid var(--border)',paddingTop:12}}>
+        <button className="btn btn-danger btn-sm" onClick={clearAll}>Очистить все данные</button>
+      </div>
+      <div className="form-actions" style={{paddingTop:16}}>
+        <button className="btn btn-primary" onClick={onClose}>Закрыть</button>
+      </div>
+    </div>
+  );
+}
+
+/* ─── BudgetTab ─── */
+function BudgetTab({data,save,year,month,setYear,setMonth}){
+  const[modal,setModal]=useState(null);
+  const[showRecurring,setShowRecurring]=useState(false);
+
+  const mk=mkey(year,month);
+  const monthTx=useMemo(()=>data.transactions.filter(t=>t.date.startsWith(mk)).sort((a,b)=>b.date.localeCompare(a.date)),[data.transactions,mk]);
+
+  const income=useMemo(()=>monthTx.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0),[monthTx]);
+  const expense=useMemo(()=>monthTx.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0),[monthTx]);
+  const balance=income-expense;
+
+  const donutSlices=useMemo(()=>{
+    const map={};
+    monthTx.filter(t=>t.type==='expense').forEach(t=>{
+      const key=t.categoryId||'_none';
+      map[key]=(map[key]||0)+t.amount;
+    });
+    return Object.entries(map).map(([id,v])=>{
+      const cat=data.categories.find(c=>c.id===id);
+      return{label:cat?.name??'Прочее',color:cat?.color??'#78909c',v};
+    }).sort((a,b)=>b.v-a.v);
+  },[monthTx,data.categories]);
+
+  const prevMonth=()=>{if(month===0){setYear(y=>y-1);setMonth(11);}else setMonth(m=>m-1);};
+  const nextMonth=()=>{if(month===11){setYear(y=>y+1);setMonth(0);}else setMonth(m=>m+1);};
+
+  const saveTx=tx=>{
+    save(d=>({...d,transactions:d.transactions.some(t=>t.id===tx.id)?d.transactions.map(t=>t.id===tx.id?tx:t):[...d.transactions,tx]}));
+    setModal(null);
+  };
+  const delTx=tx=>{
+    if(tx.recurringRuleId){
+      const key=`${tx.recurringRuleId}/${mk}`;
+      save(d=>({...d,transactions:d.transactions.filter(t=>t.id!==tx.id),dismissed:[...d.dismissed,key]}));
+    } else {
+      save(d=>({...d,transactions:d.transactions.filter(t=>t.id!==tx.id)}));
+    }
+  };
+  const saveRule=rule=>{
+    save(d=>({...d,recurringRules:d.recurringRules.some(r=>r.id===rule.id)?d.recurringRules.map(r=>r.id===rule.id?rule:r):[...d.recurringRules,rule]}));
+    setModal(null);
+  };
+  const delRule=id=>save(d=>({...d,recurringRules:d.recurringRules.filter(r=>r.id!==id)}));
+  const saveCats=cats=>save(d=>({...d,categories:cats}));
+
+  const getCat=id=>data.categories.find(c=>c.id===id);
+
+  return(
+    <div style={{maxWidth:920,margin:'0 auto',padding:'24px 16px',display:'flex',flexDirection:'column',gap:20}}>
+      {/* Month nav */}
+      <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+        <button className="btn-icon" onClick={prevMonth} style={{fontSize:18,padding:'6px 10px'}}>‹</button>
+        <h1 style={{fontSize:20,fontWeight:700,minWidth:180,textAlign:'center'}}>{MONTHS[month]} {year}</h1>
+        <button className="btn-icon" onClick={nextMonth} style={{fontSize:18,padding:'6px 10px'}}>›</button>
+        <div style={{marginLeft:'auto',display:'flex',gap:8}}>
+          <button className="btn btn-ghost btn-sm" onClick={()=>setModal({type:'cats'})}>Категории</button>
+          <button className="btn btn-primary btn-sm" onClick={()=>setModal({type:'tx',tx:null})}>+ Операция</button>
+        </div>
+      </div>
+
+      {/* Summary */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}}>
+        {[
+          {label:'Доходы',v:income,color:'var(--income)'},
+          {label:'Расходы',v:expense,color:'var(--expense)'},
+          {label:'Остаток',v:balance,color:balance>=0?'var(--income)':'var(--expense)'},
+        ].map(s=>(
+          <div key={s.label} className="card" style={{padding:'16px 20px'}}>
+            <div style={{fontSize:11,color:'var(--t2)',fontWeight:600,letterSpacing:'.5px',marginBottom:6,textTransform:'uppercase'}}>{s.label}</div>
+            <div style={{fontSize:20,fontWeight:700,color:s.color,fontVariantNumeric:'tabular-nums'}}>{fmtI(s.v)}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Chart + transactions */}
+      <div style={{display:'grid',gridTemplateColumns:'300px 1fr',gap:16,alignItems:'start'}}>
+        <div className="card">
+          <div style={{fontSize:12,fontWeight:600,color:'var(--t2)',marginBottom:14,letterSpacing:'.5px',textTransform:'uppercase'}}>По категориям</div>
+          <DonutChart slices={donutSlices}/>
+        </div>
+
+        <div className="card" style={{padding:0,overflow:'hidden'}}>
+          <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'16px 20px',borderBottom:'1px solid var(--border)'}}>
+            <div style={{fontSize:13,fontWeight:600}}>Операции</div>
+            <span style={{fontSize:12,color:'var(--t2)'}}>{monthTx.length} записей</span>
+          </div>
+          {monthTx.length===0?(
+            <div style={{padding:40,textAlign:'center',color:'var(--t2)',fontSize:13}}>
+              Нет операций в этом месяце
+            </div>
+          ):(
+            <div style={{maxHeight:380,overflowY:'auto'}}>
+              <table>
+                <thead><tr>
+                  <th>Дата</th><th>Категория</th><th>Заметка</th><th style={{textAlign:'right'}}>Сумма</th><th></th>
+                </tr></thead>
+                <tbody>
+                  {monthTx.map(tx=>{
+                    const cat=getCat(tx.categoryId);
+                    return(
+                      <tr key={tx.id}>
+                        <td style={{fontSize:12,color:'var(--t2)',whiteSpace:'nowrap'}}>{fmtDateRu(tx.date)}</td>
+                        <td>
+                          {cat?(
+                            <span className="tag"><span className="dot" style={{background:cat.color}}/>{cat.name}</span>
+                          ):<span style={{color:'var(--t3)',fontSize:12}}>—</span>}
+                          {tx.recurringRuleId&&<span style={{fontSize:10,color:'var(--t3)',marginLeft:4}}>↻</span>}
+                        </td>
+                        <td style={{color:'var(--t2)',fontSize:12,maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tx.note||'—'}</td>
+                        <td style={{textAlign:'right',fontWeight:600,fontVariantNumeric:'tabular-nums',color:tx.type==='income'?'var(--income)':'var(--expense)',whiteSpace:'nowrap'}}>
+                          {tx.type==='income'?'+':'−'}{fmtI(tx.amount)}
+                        </td>
+                        <td style={{padding:'10px 8px'}}>
+                          <div style={{display:'flex',gap:2}}>
+                            <button className="btn-icon" style={{fontSize:12}} onClick={()=>setModal({type:'tx',tx})}>✎</button>
+                            <button className="btn-icon" style={{fontSize:12,color:'var(--expense)'}} onClick={()=>{if(confirm('Удалить операцию?'))delTx(tx);}}>✕</button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Recurring rules */}
+      <div className="card" style={{padding:0,overflow:'hidden'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'14px 20px',cursor:'pointer'}} onClick={()=>setShowRecurring(s=>!s)}>
+          <div style={{display:'flex',alignItems:'center',gap:8}}>
+            <span style={{fontSize:13,fontWeight:600}}>Повторяющиеся операции</span>
+            <span style={{fontSize:11,background:'var(--s3)',padding:'2px 7px',borderRadius:10,color:'var(--t2)'}}>{data.recurringRules.length}</span>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8}}>
+            <button className="btn btn-ghost btn-sm" onClick={e=>{e.stopPropagation();setModal({type:'recurring',rule:null});}}>+ Добавить</button>
+            <span style={{color:'var(--t2)',fontSize:14}}>{showRecurring?'▲':'▼'}</span>
+          </div>
+        </div>
+        {showRecurring&&(
+          <div style={{borderTop:'1px solid var(--border)'}}>
+            {data.recurringRules.length===0?(
+              <div style={{padding:'24px 20px',textAlign:'center',color:'var(--t2)',fontSize:13}}>Нет повторяющихся правил</div>
+            ):(
+              <table>
+                <thead><tr><th>Категория</th><th>Заметка</th><th>День</th><th style={{textAlign:'right'}}>Сумма</th><th></th></tr></thead>
+                <tbody>
+                  {data.recurringRules.map(r=>{
+                    const cat=getCat(r.categoryId);
+                    return(
+                      <tr key={r.id}>
+                        <td>
+                          {cat?(
+                            <span className="tag"><span className="dot" style={{background:cat.color}}/>{cat.name}</span>
+                          ):<span style={{color:'var(--t3)',fontSize:12}}>—</span>}
+                        </td>
+                        <td style={{color:'var(--t2)',fontSize:12}}>{r.note||'—'}</td>
+                        <td style={{color:'var(--t2)',fontSize:12}}>{r.dayOfMonth} числа</td>
+                        <td style={{textAlign:'right',fontWeight:600,color:r.type==='income'?'var(--income)':'var(--expense)',fontVariantNumeric:'tabular-nums'}}>
+                          {r.type==='income'?'+':'−'}{fmtI(r.amount)}
+                        </td>
+                        <td style={{padding:'10px 8px'}}>
+                          <div style={{display:'flex',gap:2}}>
+                            <button className="btn-icon" style={{fontSize:12}} onClick={()=>setModal({type:'recurring',rule:r})}>✎</button>
+                            <button className="btn-icon" style={{fontSize:12,color:'var(--expense)'}} onClick={()=>{if(confirm('Удалить правило?'))delRule(r.id);}}>✕</button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Modals */}
+      {modal?.type==='tx'&&(
+        <Modal onClose={()=>setModal(null)}>
+          <TransactionForm tx={modal.tx} categories={data.categories} onSave={saveTx} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+      {modal?.type==='recurring'&&(
+        <Modal onClose={()=>setModal(null)}>
+          <RecurringForm rule={modal.rule} categories={data.categories} onSave={saveRule} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+      {modal?.type==='cats'&&(
+        <Modal onClose={()=>setModal(null)} large>
+          <CategoryManager categories={data.categories} onSave={saveCats} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ─── LoanCard ─── */
+function LoanCard({loan,onEdit,onDelete,onClick}){
+  const state=useMemo(()=>calcLoanState(loan),[loan]);
+  const pct=loan.termMonths>0?Math.min(100,Math.round(state.paymentsMade/loan.termMonths*100)):0;
+  return(
+    <div className="card" style={{cursor:'pointer',transition:'border-color .15s'}}
+      onMouseEnter={e=>e.currentTarget.style.borderColor='var(--accent)'}
+      onMouseLeave={e=>e.currentTarget.style.borderColor='var(--border)'}
+      onClick={onClick}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:12}}>
+        <div>
+          <div style={{fontSize:15,fontWeight:700,marginBottom:3}}>{loan.name}</div>
+          <div style={{fontSize:12,color:'var(--t2)'}}>{loan.rate}% · {loan.termMonths} мес.</div>
+        </div>
+        <div style={{display:'flex',gap:4}}>
+          <button className="btn-icon" style={{fontSize:12}} onClick={e=>{e.stopPropagation();onEdit();}}>✎</button>
+          <button className="btn-icon" style={{fontSize:12,color:'var(--expense)'}} onClick={e=>{e.stopPropagation();if(confirm('Удалить кредит?'))onDelete();}}>✕</button>
+        </div>
+      </div>
+      <div style={{marginBottom:12}}>
+        <div style={{fontSize:22,fontWeight:700,fontVariantNumeric:'tabular-nums',marginBottom:2,color:'var(--expense)'}}>{fmtI(state.currentBalance)}</div>
+        <div style={{fontSize:12,color:'var(--t2)'}}>остаток на сегодня</div>
+      </div>
+      <div style={{background:'var(--s3)',borderRadius:4,height:6,marginBottom:8,overflow:'hidden'}}>
+        <div style={{background:'var(--accent)',height:'100%',width:`${pct}%`,borderRadius:4,transition:'width .3s'}}/>
+      </div>
+      <div style={{display:'flex',justifyContent:'space-between',fontSize:11,color:'var(--t2)',marginBottom:state.closingDate?6:0}}>
+        <span>Оплачено {state.paymentsMade} из {loan.termMonths} мес. ({pct}%)</span>
+        <span>{fmtI(state.monthlyPayment)}/мес</span>
+      </div>
+      {state.closingDate&&(
+        <div style={{fontSize:11,color:'var(--t3)'}}>Дата закрытия: {fmtClose(state.closingDate)}</div>
+      )}
+    </div>
+  );
+}
+
+/* ─── LoanDetail ─── */
+function LoanDetail({loan,onBack,onUpdateLoan}){
+  const[showFull,setShowFull]=useState(false);
+  const[simMode,setSimMode]=useState('reduce_term');
+  const[extraM,setExtraM]=useState('');
+  const[extraOne,setExtraOne]=useState('');
+  const[earlyModal,setEarlyModal]=useState(false);
+  const tableRef=useRef(null);
+
+  const state=useMemo(()=>calcLoanState(loan),[loan]);
+  const{rows:fullRows,earlyEvents}=useMemo(()=>buildFullSchedule(loan),[loan]);
+
+  const baseFromNow=useMemo(()=>buildSchedule(state.currentBalance,loan.rate,state.remainingMonths),[state.currentBalance,loan.rate,state.remainingMonths]);
+  const simFromNow=useMemo(()=>buildSchedule(state.currentBalance,loan.rate,state.remainingMonths,parseFloat(extraM)||0,parseFloat(extraOne)||0,simMode),[state,extraM,extraOne,simMode]);
+
+  const bs=schedSummary(baseFromNow);
+  const ss=schedSummary(simFromNow);
+  const hasSim=(parseFloat(extraM)||0)+(parseFloat(extraOne)||0)>0;
+
+  const nextIdx=state.paymentsMade;
+  const displayRows=useMemo(()=>{
+    if(showFull)return fullRows;
+    const from=Math.max(0,nextIdx-2);
+    const to=Math.min(fullRows.length,nextIdx+10);
+    return fullRows.slice(from,to);
+  },[showFull,fullRows,nextIdx]);
+
+  /* Вставляем досрочные платежи между строками таблицы */
+  const tableItems=useMemo(()=>{
+    if(!displayRows.length)return[];
+    const fromNum=displayRows[0].num;
+    const toNum=displayRows[displayRows.length-1].num;
+    const vis=earlyEvents.filter(e=>e.afterPaymentNum>=fromNum-1&&e.afterPaymentNum<=toNum);
+    const items=[];
+    let ei=0;
+    for(const row of displayRows){
+      while(ei<vis.length&&vis[ei].afterPaymentNum<row.num){
+        items.push({_t:'early',...vis[ei]});
+        ei++;
+      }
+      items.push({_t:'pmt',...row});
+    }
+    while(ei<vis.length){items.push({_t:'early',...vis[ei]});ei++;}
+    return items;
+  },[displayRows,earlyEvents]);
+
+  useEffect(()=>{
+    if(!tableRef.current)return;
+    const row=tableRef.current.querySelector('[data-current="1"]');
+    if(row)setTimeout(()=>row.scrollIntoView({block:'center',behavior:'smooth'}),120);
+  },[]);
+
+  const confirmed=useMemo(()=>new Set(loan.confirmedPayments||[]),[loan.confirmedPayments]);
+  const toggleConfirm=useCallback(num=>{
+    const set=new Set(loan.confirmedPayments||[]);
+    if(set.has(num))set.delete(num);else set.add(num);
+    onUpdateLoan({...loan,confirmedPayments:[...set]});
+  },[loan,onUpdateLoan]);
+
+  const addEarlyPayment=ep=>{
+    onUpdateLoan({...loan,earlyPayments:[...(loan.earlyPayments||[]),ep]});
+    setEarlyModal(false);
+  };
+  const delEarlyPayment=id=>{
+    if(confirm('Удалить запись о досрочном платеже?'))
+      onUpdateLoan({...loan,earlyPayments:(loan.earlyPayments||[]).filter(e=>e.id!==id)});
+  };
+
+  return(
+    <div style={{maxWidth:920,margin:'0 auto',padding:'24px 16px',display:'flex',flexDirection:'column',gap:20}}>
+      <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+        <button className="btn btn-ghost btn-sm" onClick={onBack}>← Назад</button>
+        <h1 style={{fontSize:18,fontWeight:700}}>{loan.name}</h1>
+        <div style={{marginLeft:'auto',display:'flex',alignItems:'center',gap:12}}>
+          <span style={{fontSize:12,color:'var(--t2)'}}>
+            {loan.rate}% · {loan.termMonths} мес.{loan.startDate?` · с ${fmtDateRu(loan.startDate)}`:''}
+          </span>
+          <button className="btn btn-primary btn-sm" onClick={()=>setEarlyModal(true)}>+ Досрочный платёж</button>
+        </div>
+      </div>
+
+      {/* Сводка */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12}}>
+        {[
+          {label:'Ежемесячный платёж',val:fmtI(state.monthlyPayment),color:'var(--accent)'},
+          {label:'Остаток на сегодня',val:fmtI(state.currentBalance),color:'var(--expense)'},
+          {label:'Осталось',val:`${state.remainingMonths} мес.`,color:'var(--text)'},
+          {label:'Дата закрытия',val:fmtClose(state.closingDate),color:'var(--t2)'},
+        ].map(s=>(
+          <div key={s.label} className="card" style={{padding:'14px 16px'}}>
+            <div style={{fontSize:11,color:'var(--t2)',fontWeight:600,letterSpacing:'.5px',marginBottom:6,textTransform:'uppercase'}}>{s.label}</div>
+            <div style={{fontSize:16,fontWeight:700,color:s.color,fontVariantNumeric:'tabular-nums',lineHeight:1.3}}>{s.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Прогресс */}
+      {loan.startDate&&loan.termMonths>0&&(
+        <div className="card" style={{padding:'14px 20px'}}>
+          <div style={{display:'flex',justifyContent:'space-between',marginBottom:8,fontSize:12}}>
+            <span style={{color:'var(--t2)'}}>Оплачено {state.paymentsMade} из {loan.termMonths} платежей</span>
+            <span style={{color:'var(--text)',fontWeight:600}}>{Math.round(state.paymentsMade/loan.termMonths*100)}%</span>
+          </div>
+          <div style={{background:'var(--s3)',borderRadius:4,height:8,overflow:'hidden'}}>
+            <div style={{background:'var(--accent)',height:'100%',width:`${Math.min(100,state.paymentsMade/loan.termMonths*100)}%`,borderRadius:4}}/>
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',marginTop:6,fontSize:11,color:'var(--t3)'}}>
+            <span>Выдан {fmtDateRu(loan.startDate)}</span>
+            <span>Закрытие: {fmtClose(state.closingDate)}</span>
+          </div>
+        </div>
+      )}
+
+      {/* История досрочных платежей */}
+      {(loan.earlyPayments?.length??0)>0&&(
+        <div className="card" style={{padding:0,overflow:'hidden'}}>
+          <div style={{padding:'12px 20px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+            <span style={{fontSize:13,fontWeight:600}}>Досрочные платежи</span>
+            <span style={{fontSize:11,color:'var(--t2)'}}>{loan.earlyPayments.length} платеж(ей)</span>
+          </div>
+          <table>
+            <thead><tr><th>Дата</th><th>Сумма</th><th>Режим</th><th>Остаток после</th><th></th></tr></thead>
+            <tbody>
+              {[...(loan.earlyPayments||[])].sort((a,b)=>a.date.localeCompare(b.date)).map(ep=>{
+                const ev=earlyEvents.find(e=>e.id===ep.id);
+                return(
+                  <tr key={ep.id}>
+                    <td style={{fontSize:12,color:'var(--t2)',whiteSpace:'nowrap'}}>{fmtDateRu(ep.date)}</td>
+                    <td style={{fontWeight:700,color:'var(--income)',fontVariantNumeric:'tabular-nums'}}>−{fmtI(ep.amount)}</td>
+                    <td><span className="tag" style={{fontSize:11}}>{ep.mode==='reduce_term'?'↓ срок':'↓ платёж'}</span></td>
+                    <td style={{fontVariantNumeric:'tabular-nums',color:'var(--t2)',fontSize:12}}>{ev?fmtI(ev.remainingAfter):'—'}</td>
+                    <td style={{padding:'8px 8px'}}>
+                      <button className="btn-icon" style={{fontSize:12,color:'var(--expense)'}} onClick={()=>delEarlyPayment(ep.id)}>✕</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Симуляция */}
+      <div className="card">
+        <div style={{fontSize:14,fontWeight:700,marginBottom:4}}>Симуляция досрочного погашения</div>
+        <div style={{fontSize:12,color:'var(--t2)',marginBottom:14}}>От текущего остатка {fmtI(state.currentBalance)}, оставшийся срок {state.remainingMonths} мес.</div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:14}}>
+          <div><label>Разовый доп. платёж, ₽</label><input type="number" min="0" step="1000" placeholder="0" value={extraOne} onChange={e=>setExtraOne(e.target.value)}/></div>
+          <div><label>Ежемесячный доп. платёж, ₽</label><input type="number" min="0" step="1000" placeholder="0" value={extraM} onChange={e=>setExtraM(e.target.value)}/></div>
+        </div>
+        <div style={{marginBottom:hasSim?14:0}}>
+          <label>Режим</label>
+          <div style={{display:'flex',gap:8,marginTop:4}}>
+            <button className={`btn btn-sm${simMode==='reduce_term'?' btn-primary':' btn-ghost'}`} onClick={()=>setSimMode('reduce_term')}>Уменьшить срок</button>
+            <button className={`btn btn-sm${simMode==='reduce_payment'?' btn-primary':' btn-ghost'}`} onClick={()=>setSimMode('reduce_payment')}>Уменьшить платёж</button>
+          </div>
+        </div>
+        {hasSim&&(
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:10}}>
+            {[
+              {label:'Срок',base:`${bs.months} мес.`,sim:`${ss.months} мес.`,diff:`−${bs.months-ss.months} мес.`,good:ss.months<bs.months},
+              {label:'Переплата',base:fmtI(bs.interest),sim:fmtI(ss.interest),diff:`−${fmtI(bs.interest-ss.interest)}`,good:ss.interest<bs.interest},
+              {label:'Итого выплат',base:fmtI(bs.total),sim:fmtI(ss.total),diff:`−${fmtI(bs.total-ss.total)}`,good:ss.total<bs.total},
+            ].map(col=>(
+              <div key={col.label} style={{background:'var(--s2)',borderRadius:'var(--r-sm)',padding:'12px 14px'}}>
+                <div style={{fontSize:11,color:'var(--t2)',fontWeight:600,marginBottom:8,textTransform:'uppercase',letterSpacing:'.4px'}}>{col.label}</div>
+                <div style={{display:'flex',flexDirection:'column',gap:4}}>
+                  <div style={{fontSize:12,color:'var(--t3)'}}>Было: <span style={{color:'var(--t2)'}}>{col.base}</span></div>
+                  <div style={{fontSize:12,color:'var(--t3)'}}>Стало: <span style={{color:'var(--text)',fontWeight:600}}>{col.sim}</span></div>
+                  {col.good&&<div style={{fontSize:12,color:'var(--income)',fontWeight:600}}>{col.diff}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* График погашения */}
+      <div className="card" style={{padding:0,overflow:'hidden'}}>
+        <div style={{padding:'14px 20px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <div>
+            <span style={{fontSize:14,fontWeight:600}}>График погашения</span>
+            <span style={{fontSize:12,color:'var(--t2)',marginLeft:8}}>
+              {showFull?`все ${fullRows.length} платежей`:`платежи ${displayRows[0]?.num??1}–${displayRows[displayRows.length-1]?.num??1} из ${fullRows.length}`}
+            </span>
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={()=>setShowFull(s=>!s)}>
+            {showFull?'Свернуть':`Все ${fullRows.length}`}
+          </button>
+        </div>
+        <div style={{overflowX:'auto',maxHeight:460,overflowY:'auto'}} ref={tableRef}>
+          <table style={{minWidth:520}}>
+            <thead><tr>
+              <th>#</th><th>Дата</th><th>Платёж</th><th>Основной долг</th><th>Проценты</th><th>Остаток</th><th style={{textAlign:'center',width:56}}>Статус</th>
+            </tr></thead>
+            <tbody>
+              {tableItems.map((item,idx)=>{
+                if(item._t==='early'){
+                  return(
+                    <tr key={`e${item.id??idx}`}>
+                      <td colSpan={7} style={{padding:'7px 14px',background:'rgba(74,222,128,.07)',borderTop:'1px solid rgba(74,222,128,.2)',borderBottom:'1px solid rgba(74,222,128,.2)'}}>
+                        <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+                          <span style={{fontSize:11,fontWeight:700,color:'var(--income)',letterSpacing:'.3px'}}>✓ ДОСРОЧНЫЙ ПЛАТЁЖ</span>
+                          <span style={{fontSize:11,color:'var(--t2)'}}>{fmtDateRu(item.date)}</span>
+                          <span style={{fontSize:13,fontWeight:700,color:'var(--income)'}}>−{fmtI(item.amount)}</span>
+                          <span className="tag" style={{fontSize:10,padding:'1px 6px'}}>{item.mode==='reduce_term'?'↓ срок':'↓ платёж'}</span>
+                          <span style={{marginLeft:'auto',fontSize:11,color:'var(--t2)'}}>Остаток: {fmtI(item.remainingAfter)}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
+                const isPast=item.num<=state.paymentsMade;
+                const isCurrent=item.num===state.paymentsMade+1&&loan.startDate;
+                const isConfirmed=confirmed.has(item.num);
+                return(
+                  <tr key={item.num} data-current={isCurrent?'1':'0'}
+                    style={{opacity:isPast?(isConfirmed?0.35:0.55):1,background:isCurrent?'rgba(124,107,255,.1)':undefined}}>
+                    <td style={{color:isCurrent?'var(--accent)':'var(--t2)',fontSize:12,fontWeight:isCurrent?700:400,whiteSpace:'nowrap'}}>
+                      {item.num}{isCurrent&&<span style={{fontSize:9,marginLeft:5,background:'var(--accent)',color:'#fff',padding:'1px 5px',borderRadius:3,verticalAlign:'middle'}}>сегодня</span>}
+                    </td>
+                    <td style={{fontSize:12,color:'var(--t2)',whiteSpace:'nowrap'}}>{fmtDateObj(item.pmtDate)}</td>
+                    <td style={{fontVariantNumeric:'tabular-nums',fontWeight:600}}>{fmtI(item.payment)}</td>
+                    <td style={{fontVariantNumeric:'tabular-nums',color:'var(--income)'}}>{fmtI(item.principal)}</td>
+                    <td style={{fontVariantNumeric:'tabular-nums',color:'var(--expense)'}}>{fmtI(item.interest)}</td>
+                    <td style={{fontVariantNumeric:'tabular-nums',color:'var(--t2)'}}>{fmtI(item.remaining)}</td>
+                    <td style={{textAlign:'center',padding:'6px 8px'}}>
+                      <button className="btn-icon" style={{padding:'3px 7px',fontSize:14,fontWeight:600,
+                        color:isConfirmed?'var(--income)':isPast?'var(--t2)':'var(--t3)',
+                        background:isConfirmed?'rgba(74,222,128,.15)':'transparent',
+                        borderRadius:4,border:isConfirmed?'1px solid rgba(74,222,128,.3)':'1px solid transparent'
+                      }}
+                        onClick={()=>toggleConfirm(item.num)}
+                        title={isConfirmed?'Нажмите чтобы отменить подтверждение':'Подтвердить платёж'}
+                      >{isConfirmed?'✓':'○'}</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {earlyModal&&(
+        <Modal onClose={()=>setEarlyModal(false)}>
+          <EarlyPaymentForm loan={loan} onSave={addEarlyPayment} onClose={()=>setEarlyModal(false)}/>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ─── LoansTab ─── */
+function LoansTab({data,save}){
+  const[modal,setModal]=useState(null);
+  const[selectedId,setSelectedId]=useState(null);
+
+  const saveLoan=loan=>{
+    save(d=>({...d,loans:d.loans.some(l=>l.id===loan.id)?d.loans.map(l=>l.id===loan.id?loan:l):[...d.loans,loan]}));
+    setModal(null);
+  };
+  const delLoan=id=>{
+    save(d=>({...d,loans:d.loans.filter(l=>l.id!==id)}));
+    if(selectedId===id)setSelectedId(null);
+  };
+
+  const selected=data.loans.find(l=>l.id===selectedId);
+
+  if(selected)return(
+    <>
+      <LoanDetail loan={selected} onBack={()=>setSelectedId(null)} onUpdateLoan={saveLoan}/>
+      {modal?.type==='loan'&&(
+        <Modal onClose={()=>setModal(null)}>
+          <LoanForm loan={modal.loan} onSave={saveLoan} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+    </>
+  );
+
+  return(
+    <div style={{maxWidth:920,margin:'0 auto',padding:'24px 16px'}}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:20}}>
+        <h1 style={{fontSize:20,fontWeight:700}}>Кредиты</h1>
+        <button className="btn btn-primary" onClick={()=>setModal({type:'loan',loan:null})}>+ Добавить кредит</button>
+      </div>
+      {data.loans.length===0?(
+        <div className="card" style={{textAlign:'center',padding:56}}>
+          <div style={{fontSize:32,marginBottom:12}}>📋</div>
+          <div style={{fontSize:15,fontWeight:600,marginBottom:6}}>Нет кредитов</div>
+          <div style={{fontSize:13,color:'var(--t2)',marginBottom:20}}>Добавьте кредит или ипотеку, чтобы увидеть график погашения</div>
+          <button className="btn btn-primary" onClick={()=>setModal({type:'loan',loan:null})}>Добавить кредит</button>
+        </div>
+      ):(
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))',gap:16}}>
+          {data.loans.map(loan=>(
+            <LoanCard key={loan.id} loan={loan}
+              onEdit={()=>setModal({type:'loan',loan})}
+              onDelete={()=>delLoan(loan.id)}
+              onClick={()=>setSelectedId(loan.id)}/>
+          ))}
+        </div>
+      )}
+      {modal?.type==='loan'&&(
+        <Modal onClose={()=>setModal(null)}>
+          <LoanForm loan={modal.loan} onSave={saveLoan} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ─── App ─── */
+function App(){
+  const[data,save]=useStorage();
+  const[tab,setTab]=useState('budget');
+  const[showSettings,setShowSettings]=useState(false);
+  const now=new Date();
+  const[year,setYear]=useState(now.getFullYear());
+  const[month,setMonth]=useState(now.getMonth());
+
+  // Auto-apply recurring rules
+  useEffect(()=>{
+    const mk=mkey(year,month);
+    const toAdd=[];
+    for(const rule of data.recurringRules){
+      if(!rule.active)continue;
+      const key=`${rule.id}/${mk}`;
+      if(data.dismissed.includes(key))continue;
+      const exists=data.transactions.some(t=>t.recurringRuleId===rule.id&&t.date.startsWith(mk));
+      if(!exists){
+        const maxDay=new Date(year,month+1,0).getDate();
+        const day=Math.min(rule.dayOfMonth,maxDay);
+        toAdd.push({id:uid(),date:`${mk}-${pad(day)}`,amount:rule.amount,type:rule.type,categoryId:rule.categoryId,note:rule.note,recurringRuleId:rule.id});
+      }
+    }
+    if(toAdd.length)save(d=>({...d,transactions:[...d.transactions,...toAdd]}));
+  },[year,month,data.recurringRules.length]);
+
+  return(
+    <div style={{minHeight:'100vh'}}>
+      {/* Header */}
+      <header style={{background:'var(--s1)',borderBottom:'1px solid var(--border)',position:'sticky',top:0,zIndex:50}}>
+        <div style={{maxWidth:920,margin:'0 auto',padding:'0 16px',height:56,display:'flex',alignItems:'center',gap:0}}>
+          <div style={{fontSize:15,fontWeight:700,color:'var(--accent)',marginRight:24,letterSpacing:'-0.3px'}}>ФинПлан</div>
+          <nav style={{display:'flex',gap:2}}>
+            {[['budget','Бюджет'],['loans','Кредиты']].map(([id,label])=>(
+              <button key={id}
+                style={{padding:'7px 16px',borderRadius:'var(--r-sm)',background:tab===id?'var(--s3)':'transparent',color:tab===id?'var(--text)':'var(--t2)',border:'none',cursor:'pointer',fontWeight:tab===id?600:400,fontSize:14,transition:'all .15s'}}
+                onClick={()=>setTab(id)}>{label}</button>
+            ))}
+          </nav>
+          <button className="btn-icon" style={{marginLeft:'auto',fontSize:16}} onClick={()=>setShowSettings(true)}>⚙</button>
+        </div>
+      </header>
+
+      {/* Content */}
+      {tab==='budget'&&<BudgetTab data={data} save={save} year={year} month={month} setYear={setYear} setMonth={setMonth}/>}
+      {tab==='loans'&&<LoansTab data={data} save={save}/>}
+
+      {showSettings&&(
+        <Modal onClose={()=>setShowSettings(false)}>
+          <SettingsPanel data={data} onImport={d=>{save(d);}} onClose={()=>setShowSettings(false)}/>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+const root=ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App/>);
+</script>
+</body>
+</html>
