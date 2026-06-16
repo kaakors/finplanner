@@ -721,6 +721,7 @@ function SettingsPanel({data,onImport,onClose}){
 function BudgetTab({data,save,year,month,setYear,setMonth}){
   const[modal,setModal]=useState(null);
   const[showRecurring,setShowRecurring]=useState(false);
+  const[showHistory,setShowHistory]=useState(false);
 
   const mk=mkey(year,month);
   const monthTx=useMemo(()=>data.transactions.filter(t=>t.date.startsWith(mk)).sort((a,b)=>b.date.localeCompare(a.date)),[data.transactions,mk]);
@@ -728,6 +729,33 @@ function BudgetTab({data,save,year,month,setYear,setMonth}){
   const income=useMemo(()=>monthTx.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0),[monthTx]);
   const expense=useMemo(()=>monthTx.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0),[monthTx]);
   const balance=income-expense;
+
+  /* Сумма всех операций до текущего месяца */
+  const carryOver=useMemo(()=>
+    data.transactions.filter(t=>t.date.slice(0,7)<mk)
+      .reduce((s,t)=>s+(t.type==='income'?t.amount:-t.amount),0),
+  [data.transactions,mk]);
+  const totalBalance=carryOver+income-expense;
+
+  /* История — все месяцы с нарастающим балансом */
+  const allByMonth=useMemo(()=>{
+    const groups={};
+    data.transactions.forEach(t=>{
+      const key=t.date.slice(0,7);
+      if(!groups[key])groups[key]=[];
+      groups[key].push(t);
+    });
+    let running=0;
+    return Object.keys(groups).sort().map(key=>{
+      const txs=groups[key];
+      const inc=txs.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
+      const exp=txs.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+      const open=running;
+      running+=inc-exp;
+      const[y,m]=key.split('-');
+      return{key,label:`${MONTHS[parseInt(m)-1]} ${y}`,txs:[...txs].sort((a,b)=>b.date.localeCompare(a.date)),income:inc,expense:exp,openingBalance:open,closingBalance:running};
+    }).reverse();
+  },[data.transactions]);
 
   const donutSlices=useMemo(()=>{
     const map={};
@@ -765,6 +793,82 @@ function BudgetTab({data,save,year,month,setYear,setMonth}){
 
   const getCat=id=>data.categories.find(c=>c.id===id);
 
+  const fmtBal=n=>(n<0?'−':'')+fmtI(n);
+
+  if(showHistory)return(
+    <div style={{maxWidth:920,margin:'0 auto',padding:'24px 16px',display:'flex',flexDirection:'column',gap:20}}>
+      <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+        <button className="btn btn-ghost btn-sm" onClick={()=>setShowHistory(false)}>← Назад</button>
+        <h1 style={{fontSize:20,fontWeight:700}}>История операций</h1>
+        {allByMonth.length>0&&(
+          <span style={{marginLeft:'auto',fontSize:13,color:'var(--t2)'}}>
+            Итоговый баланс:&nbsp;
+            <span style={{fontWeight:700,color:allByMonth[0].closingBalance>=0?'var(--income)':'var(--expense)'}}>
+              {fmtBal(allByMonth[0].closingBalance)}
+            </span>
+          </span>
+        )}
+      </div>
+      {allByMonth.length===0?(
+        <div className="card" style={{textAlign:'center',padding:56,color:'var(--t2)',fontSize:13}}>Нет операций</div>
+      ):(
+        <div style={{display:'flex',flexDirection:'column',gap:16}}>
+          {allByMonth.map(({key,label,txs,income:inc,expense:exp,openingBalance,closingBalance})=>(
+            <div key={key} className="card" style={{padding:0,overflow:'hidden'}}>
+              <div style={{padding:'12px 20px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',gap:16,flexWrap:'wrap'}}>
+                <span style={{fontSize:14,fontWeight:700,minWidth:130}}>{label}</span>
+                <span style={{fontSize:12,color:'var(--t2)'}}>Вход: <b style={{color:'var(--text)'}}>{fmtBal(openingBalance)}</b></span>
+                <span style={{fontSize:12,color:'var(--income)'}}>+{fmtI(inc)}</span>
+                <span style={{fontSize:12,color:'var(--expense)'}}>−{fmtI(exp)}</span>
+                <span style={{marginLeft:'auto',fontSize:13,fontWeight:600,color:closingBalance>=0?'var(--income)':'var(--expense)'}}>
+                  Выход: {fmtBal(closingBalance)}
+                </span>
+                <button className="btn btn-ghost btn-sm" onClick={()=>{
+                  const[y,m]=key.split('-');
+                  setYear(parseInt(y));setMonth(parseInt(m)-1);setShowHistory(false);
+                }}>Перейти →</button>
+              </div>
+              <div style={{maxHeight:280,overflowY:'auto'}}>
+                <table>
+                  <tbody>
+                    {txs.map(tx=>{
+                      const cat=getCat(tx.categoryId);
+                      return(
+                        <tr key={tx.id}>
+                          <td style={{fontSize:12,color:'var(--t2)',whiteSpace:'nowrap'}}>{fmtDateRu(tx.date)}</td>
+                          <td>
+                            {cat?<span className="tag"><span className="dot" style={{background:cat.color}}/>{cat.name}</span>
+                              :<span style={{color:'var(--t3)',fontSize:12}}>—</span>}
+                            {tx.recurringRuleId&&<span style={{fontSize:10,color:'var(--t3)',marginLeft:4}}>↻</span>}
+                          </td>
+                          <td style={{color:'var(--t2)',fontSize:12,maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tx.note||'—'}</td>
+                          <td style={{textAlign:'right',fontWeight:600,color:tx.type==='income'?'var(--income)':'var(--expense)',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>
+                            {tx.type==='income'?'+':'−'}{fmtI(tx.amount)}
+                          </td>
+                          <td style={{padding:'10px 8px'}}>
+                            <div style={{display:'flex',gap:2}}>
+                              <button className="btn-icon" style={{fontSize:12}} onClick={()=>setModal({type:'tx',tx})}>✎</button>
+                              <button className="btn-icon" style={{fontSize:12,color:'var(--expense)'}} onClick={()=>{if(confirm('Удалить операцию?'))delTx(tx);}}>✕</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {modal?.type==='tx'&&(
+        <Modal onClose={()=>setModal(null)}>
+          <TransactionForm tx={modal.tx} categories={data.categories} onSave={saveTx} onClose={()=>setModal(null)}/>
+        </Modal>
+      )}
+    </div>
+  );
+
   return(
     <div style={{maxWidth:920,margin:'0 auto',padding:'24px 16px',display:'flex',flexDirection:'column',gap:20}}>
       {/* Month nav */}
@@ -773,23 +877,31 @@ function BudgetTab({data,save,year,month,setYear,setMonth}){
         <h1 style={{fontSize:20,fontWeight:700,minWidth:180,textAlign:'center'}}>{MONTHS[month]} {year}</h1>
         <button className="btn-icon" onClick={nextMonth} style={{fontSize:18,padding:'6px 10px'}}>›</button>
         <div style={{marginLeft:'auto',display:'flex',gap:8}}>
+          <button className="btn btn-ghost btn-sm" onClick={()=>setShowHistory(true)}>История</button>
           <button className="btn btn-ghost btn-sm" onClick={()=>setModal({type:'cats'})}>Категории</button>
           <button className="btn btn-primary btn-sm" onClick={()=>setModal({type:'tx',tx:null})}>+ Операция</button>
         </div>
       </div>
 
       {/* Summary */}
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12}}>
         {[
+          {label:'Перенос',v:carryOver,signed:true,sub:'с прошлых месяцев'},
           {label:'Доходы',v:income,color:'var(--income)'},
           {label:'Расходы',v:expense,color:'var(--expense)'},
-          {label:'Остаток',v:balance,color:balance>=0?'var(--income)':'var(--expense)'},
-        ].map(s=>(
-          <div key={s.label} className="card" style={{padding:'16px 20px'}}>
-            <div style={{fontSize:11,color:'var(--t2)',fontWeight:600,letterSpacing:'.5px',marginBottom:6,textTransform:'uppercase'}}>{s.label}</div>
-            <div style={{fontSize:20,fontWeight:700,color:s.color,fontVariantNumeric:'tabular-nums'}}>{fmtI(s.v)}</div>
-          </div>
-        ))}
+          {label:'Итоговый остаток',v:totalBalance,signed:true},
+        ].map(s=>{
+          const col=s.color||(s.v>=0?'var(--income)':'var(--expense)');
+          return(
+            <div key={s.label} className="card" style={{padding:'16px 20px'}}>
+              <div style={{fontSize:11,color:'var(--t2)',fontWeight:600,letterSpacing:'.5px',marginBottom:6,textTransform:'uppercase'}}>{s.label}</div>
+              <div style={{fontSize:20,fontWeight:700,color:col,fontVariantNumeric:'tabular-nums'}}>
+                {s.signed&&s.v<0?'−':''}{fmtI(s.v)}
+              </div>
+              {s.sub&&<div style={{fontSize:10,color:'var(--t3)',marginTop:3}}>{s.sub}</div>}
+            </div>
+          );
+        })}
       </div>
 
       {/* Chart + transactions */}
